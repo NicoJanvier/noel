@@ -20,8 +20,9 @@
   canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
   .layer{position:absolute;inset:0;pointer-events:none}
   #hud{display:none}
-  #hud .o2{position:absolute;left:9.8em;top:.55em;font-size:.8em;text-shadow:0 1px 0 #0008}
-  #hud .goals{position:absolute;right:.7em;top:.5em;font-size:.9em;text-shadow:0 1px 0 #0008;text-align:right;line-height:1.5}
+  #hud .o2{position:absolute;left:9.9em;top:.62em;font-size:.8em;line-height:1.25;width:5.6em}
+  #hud .goals{position:absolute;right:.35em;top:.35em;font-size:.9em;text-align:right;line-height:1.6;padding:.25em .65em;background:#0c1630cc;border-radius:.5em}
+  #hud .goals canvas{display:inline-block;position:static;width:auto;height:1em;vertical-align:-.12em;margin-right:.4em;image-rendering:pixelated}
   #toast{position:absolute;left:1em;right:1em;top:4.6em;text-align:center;font-size:.9em;line-height:1.35;background:#0c1630d9;border-radius:.5em;padding:.6em .8em;opacity:0;transition:opacity .3s}
   #toast.on{opacity:1}
   .card{position:absolute;left:.9em;right:.9em;bottom:1.4em;background:#0c1630ee;border:.18em solid #f2c230;border-radius:.6em;padding:1.1em 1em 1em;text-align:center;pointer-events:auto;box-shadow:0 .4em 0 #0006}
@@ -41,7 +42,7 @@
   <canvas id="c"></canvas>
   <div class="layer" id="hud">
     <div class="o2">O₂ · <span id="depth">0</span> m</div>
-    <div class="goals"><span id="fishN">🐟 0/3</span><br><span id="chestN">🧰 au fond</span></div>
+    <div class="goals"><canvas id="icoF" width="30" height="14"></canvas><span id="fishN">0/3</span><br><canvas id="icoC" width="26" height="22"></canvas><span id="chestN">au fond</span></div>
     <div id="toast"></div>
   </div>
   <div class="layer" id="ui">
@@ -276,13 +277,21 @@ function toast(msg, ms = 3200) {
   toastTimer = setTimeout(() => el.classList.remove('on'), ms)
 }
 function goals() {
-  $('fishN').textContent = `🐟 ${Math.min(caught, FISH_GOAL)}/${FISH_GOAL}${caught >= FISH_GOAL ? ' ✓' : ''}`
-  $('chestN').textContent = chest.onBoat ? '🧰 à bord ✓' : chest.held ? '🧰 en main' : '🧰 au fond'
+  $('fishN').textContent = `${caught}/${FISH_GOAL}${caught >= FISH_GOAL ? ' ✓' : ''}`
+  $('chestN').textContent = chest.onBoat ? 'à bord ✓' : chest.held ? 'en main' : 'au fond'
 }
 
 const keys = {}
-let joy = null
-const fireBtn = () => ({ x: W - 60, y: H - 76 })
+let joy = null, touch = false, hintMove = false, hintFire = false
+const fireBtn = () => ({ x: W - 56, y: H - 58 })
+function icons() {
+  const main = g
+  g = $('icoF').getContext('2d'); g.clearRect(0, 0, 30, 14)
+  drawFish({ x: 18, y: 7 + cam, dir: 1, t: 0, type: 0 })
+  g = $('icoC').getContext('2d'); g.clearRect(0, 0, 26, 22)
+  drawChest(13, 22, false)
+  g = main
+}
 const pt = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height } }
 addEventListener('keydown', e => {
   keys[e.code] = true
@@ -292,8 +301,8 @@ addEventListener('keyup', e => { keys[e.code] = false })
 cv.addEventListener('pointerdown', e => {
   if (state !== 'play') return
   const p = pt(e), f = fireBtn()
-  if (Math.hypot(p.x - f.x, p.y - f.y) < 48) return fire()
-  if (!joy) { joy = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y }; cv.setPointerCapture(e.pointerId) }
+  if (Math.hypot(p.x - f.x, p.y - f.y) < 50) { hintFire = false; return fire() }
+  if (!joy) { hintMove = false; joy = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y }; cv.setPointerCapture(e.pointerId) }
 })
 cv.addEventListener('pointermove', e => { if (joy && joy.id === e.pointerId) { const p = pt(e); joy.x = p.x; joy.y = p.y } })
 const endJoy = e => { if (joy && joy.id === e.pointerId) joy = null }
@@ -788,15 +797,33 @@ function render() {
       g.globalCompositeOperation = 'source-over'
     }
 
-    r(10, 10, 108, 16, '#0c1630')
+    g.globalAlpha = .8; g.fillStyle = '#0c1630'
+    g.beginPath(); g.roundRect(5, 5, 204, 26, 8); g.fill()
+    g.globalAlpha = 1
+    r(10, 10, 108, 16, '#060d1f')
     r(12, 12, Math.round(104 * o2 / 100), 12, o2 < 25 ? (Math.floor(time * 6) % 2 ? '#ff5a5a' : '#ffb0b0') : '#5ee0a0')
     r(12, 12, Math.round(104 * o2 / 100), 3, '#ffffff55')
-    const f = fireBtn()
-    g.globalAlpha = harpoon.cool > 0 ? .25 : .5
-    g.fillStyle = '#fff'
+    const f = fireBtn(), ready = harpoon.cool <= 0, pulse = hintFire ? 3 + Math.sin(time * 4) * 3 : 0
+    g.globalAlpha = .55
+    g.fillStyle = '#0c1630'
     g.beginPath(); g.arc(f.x, f.y, 34, 0, 7); g.fill()
+    g.globalAlpha = ready ? .9 : .35
+    g.strokeStyle = '#f2c230'; g.lineWidth = 3
+    g.beginPath(); g.arc(f.x, f.y, 33 + pulse, 0, 7); g.stroke()
+    r(f.x - 20, f.y - 2, 28, 4, '#e8eef5'); r(f.x - 20, f.y - 5, 6, 10, '#8e9aa8')
+    r(f.x + 6, f.y - 8, 4, 16, '#f2c230'); r(f.x + 10, f.y - 6, 4, 12, '#f2c230'); r(f.x + 14, f.y - 4, 4, 8, '#f2c230'); r(f.x + 18, f.y - 2, 4, 4, '#f2c230')
     g.globalAlpha = 1
-    r(f.x - 18, f.y - 2, 30, 4, '#0c1630'); r(f.x + 8, f.y - 7, 4, 14, '#0c1630'); r(f.x + 12, f.y - 5, 4, 10, '#0c1630'); r(f.x + 16, f.y - 2, 4, 4, '#0c1630')
+    if (touch && !joy) {
+      const hx = 56, hy = H - 58, a = hintMove ? Math.round(Math.sin(time * 3) * 8) : 0
+      g.globalAlpha = .55; g.fillStyle = '#0c1630'
+      g.beginPath(); g.arc(hx, hy, 34, 0, 7); g.fill()
+      g.globalAlpha = .9; g.strokeStyle = '#e8eef5'; g.lineWidth = 3
+      g.beginPath(); g.arc(hx, hy, 33 + (hintMove ? pulse : 0), 0, 7); g.stroke()
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let k = 0; k < 3; k++) r(hx + dx * (20 + k * 2) - (dy ? 5 - k * 2 : 1), hy + dy * (20 + k * 2) - (dx ? 5 - k * 2 : 1), dy ? 10 - k * 4 : 2, dx ? 10 - k * 4 : 2, '#e8eef5')
+      g.globalAlpha = .8; g.fillStyle = '#e8eef5'
+      g.beginPath(); g.arc(hx + a, hy, 9, 0, 7); g.fill()
+      g.globalAlpha = 1
+    }
     if (joy) {
       g.globalAlpha = .3; g.fillStyle = '#fff'
       g.beginPath(); g.arc(joy.ox, joy.oy, 36, 0, 7); g.fill()
@@ -837,6 +864,8 @@ function start(c) {
   beep(440, .1, 'triangle', .06)
   $('title').hidden = true
   $('hud').style.display = 'block'
+  touch = hintMove = hintFire = matchMedia('(pointer: coarse)').matches
+  icons()
   goals()
   state = 'play'
   toast(`Camille : « Nico veut ${FISH_GOAL} poissons pour le repas de Noël, et il paraît qu'un coffre traîne tout au fond… »`, 6000)
