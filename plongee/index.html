@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101a3a">
+<meta name="description" content="Une petite surprise vous attend.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://noel.janvier.dev/plongee/">
+<meta property="og:title" content="Joyeux Noël 🎄">
+<meta property="og:description" content="Une petite surprise vous attend.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/favicon.svg">
+<title>Joyeux Noël 🎄</title>
+<style>
+  html,body{margin:0;height:100%;background:#060b18;overflow:hidden;overscroll-behavior:none}
+  body{display:flex;align-items:center;justify-content:center;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #stage{position:relative}
+  canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+  .layer{position:absolute;inset:0;pointer-events:none}
+  #hud{display:none}
+  #hud .o2{position:absolute;left:9.8em;top:.55em;font-size:.8em;text-shadow:0 1px 0 #0008}
+  #hud .goals{position:absolute;right:.7em;top:.5em;font-size:.9em;text-shadow:0 1px 0 #0008;text-align:right;line-height:1.5}
+  #toast{position:absolute;left:1em;right:1em;top:4.6em;text-align:center;font-size:.9em;line-height:1.35;text-shadow:0 1px 0 #000a;opacity:0;transition:opacity .3s}
+  #toast.on{opacity:1}
+  .card{position:absolute;left:.9em;right:.9em;bottom:1.4em;background:#0c1630ee;border:.18em solid #f2c230;border-radius:.6em;padding:1.1em 1em 1em;text-align:center;pointer-events:auto;box-shadow:0 .4em 0 #0006}
+  .card h1{font-size:1.35em;margin:0 0 .5em;color:#f2c230;line-height:1.2}
+  .card p{font-size:.92em;line-height:1.5;margin:0 0 .9em}
+  .card .sign{color:#f2c230}
+  button{font:inherit;color:#0c1630;background:#f2c230;border:0;border-radius:.4em;padding:.7em 1em;font-weight:700;font-size:.95em;cursor:pointer;box-shadow:0 .25em 0 #a8811a}
+  button:active{transform:translateY(.15em);box-shadow:0 .1em 0 #a8811a}
+  .pick{display:flex;gap:.7em;justify-content:center}
+  .pick button{flex:1;display:flex;flex-direction:column;align-items:center;gap:.4em;background:#1d2c55;color:#fff;box-shadow:0 .25em 0 #0b1330;border:.14em solid #5ec8ff;padding:.6em .4em}
+  .pick canvas{width:6em;height:3.5em}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+  <div class="layer" id="hud">
+    <div class="o2">O₂ · <span id="depth">0</span> m</div>
+    <div class="goals"><span id="fishN">🐟 0/3</span><br><span id="chestN">🧰 au fond</span></div>
+    <div id="toast"></div>
+  </div>
+  <div class="layer" id="ui">
+    <div class="card" id="title">
+      <h1>Joyeux Noël ! 🎄</h1>
+      <p>Nico et Camille ont caché votre cadeau au fond de l'eau. Qui plonge le chercher&nbsp;?</p>
+      <div class="pick">
+        <button data-who="mathilde"><canvas width="48" height="28"></canvas>Mathilde</button>
+        <button data-who="tim"><canvas width="48" height="28"></canvas>Tim</button>
+      </div>
+    </div>
+    <div class="card" id="reveal" hidden>
+      <h1 id="rTitle"></h1>
+      <p id="rText"></p>
+      <p class="sign" id="rSign" hidden>— Nico &amp; Camille</p>
+      <button id="rNext"></button>
+    </div>
+  </div>
+</div>
+<script>
+const W = 180, SURF = 70, FLOOR = 1260, WORLD = 1300, FISH_GOAL = 3
+let H = 320
+const cv = document.getElementById('c')
+const stage = document.getElementById('stage')
+let g = cv.getContext('2d')
+const $ = id => document.getElementById(id)
+
+const CH = {
+  mathilde: { name: 'Mathilde', skin: '#f7d3ae', hair: '#f3d46e', style: 'long', eye: '#2f7be0', suit: '#e0527a', thin: true, legs: 3, torso: 4 },
+  tim: { name: 'Tim', skin: '#eac09a', hair: '#5a3a22', style: 'mid', eye: '#111', beard: '#9c7a5e', suit: '#2f9e8f', wide: true, legs: 4, torso: 4 },
+  nico: { skin: '#eac09a', hair: '#2e1d14', style: 'short', eye: '#111', beard: '#17100c', fullBeard: true, suit: '#c23b3b', thin: true, legs: 6, torso: 6, hat: true },
+  camille: { skin: '#f7d3ae', hair: '#e2924c', style: 'volume', eye: '#2f7be0', suit: '#2e7d4f', legs: 5, torso: 5, hat: true },
+}
+
+function resize() {
+  const vw = innerWidth, vh = innerHeight
+  const ar = Math.min(2.2, Math.max(1.5, vh / vw))
+  H = Math.round(W * ar)
+  cv.width = W
+  cv.height = H
+  const s = Math.min(vw / W, vh / H)
+  stage.style.width = W * s + 'px'
+  stage.style.height = H * s + 'px'
+  stage.style.fontSize = s * 8 + 'px'
+}
+addEventListener('resize', resize)
+resize()
+
+function rng(seed) {
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
+}
+
+const r = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h) }
+
+function person(c, cx, fy) {
+  const top = fy - c.legs - c.torso
+  const hw = c.thin ? 1 : 2
+  r(cx - hw, fy - c.legs, hw * 2 + 1, 1, '#1c2233')
+  r(cx - hw, fy - c.legs, 1, c.legs, '#1c2233')
+  r(cx + hw, fy - c.legs, 1, c.legs, '#1c2233')
+  r(cx - hw, top, hw * 2 + 1, c.torso, c.suit)
+  r(cx - hw - 1, top + 1, 1, 3, c.suit)
+  r(cx + hw + 1, top + 1, 1, 3, c.suit)
+  if (c.wide) r(cx - hw - 2, top, hw * 2 + 5, 2, c.suit)
+  r(cx - 2, top - 5, 5, 5, c.skin)
+  r(cx - 2, top - 6, 5, 2, c.hair)
+  if (c.style === 'long') { r(cx - 3, top - 5, 1, 6, c.hair); r(cx + 3, top - 5, 1, 6, c.hair) }
+  if (c.style === 'mid') { r(cx - 3, top - 6, 1, 3, c.hair); r(cx + 3, top - 6, 1, 3, c.hair) }
+  if (c.style === 'volume') { r(cx - 3, top - 6, 1, 8, c.hair); r(cx + 3, top - 6, 1, 8, c.hair); r(cx - 4, top - 4, 1, 5, c.hair); r(cx + 4, top - 4, 1, 5, c.hair) }
+  if (c.beard) {
+    r(cx - 2, top - 1, 5, 1, c.beard)
+    if (c.fullBeard) { r(cx - 2, top - 2, 5, 1, c.beard); r(cx - 1, top, 3, 1, c.beard) }
+  }
+  r(cx - 1, top - 3, 1, 1, c.eye)
+  r(cx + 1, top - 3, 1, 1, c.eye)
+  if (c.hat) {
+    r(cx - 2, top - 9, 5, 3, '#d8343a')
+    r(cx + 2, top - 10, 2, 2, '#d8343a')
+    r(cx + 4, top - 10, 1, 1, '#fff')
+    r(cx - 3, top - 7, 7, 1, '#fff')
+  }
+}
+
+function diver(c, x, y, face, t, moving) {
+  g.save()
+  g.translate(Math.round(x), Math.round(y))
+  g.scale(face, 1)
+  const k = moving ? Math.round(Math.sin(t * 10)) : 0
+  r(-12, -1 + k, 3, 2, '#f2c230')
+  r(-12, 1 - k, 3, 2, '#f2c230')
+  r(-9, -1, 7, c.thin ? 2 : 3, '#1c2233')
+  r(-2, c.wide ? -3 : -2, 7, c.thin ? 3 : c.wide ? 6 : 4, c.suit)
+  r(-1, c.wide ? -5 : -4, 5, 2, '#aeb6c2')
+  r(5, -3, 4, 4, c.skin)
+  r(5, -4, 4, 1, c.hair)
+  r(4, -4, 1, 3, c.hair)
+  if (c.style === 'long') { r(0, -5, 5, 1, c.hair); r(1, -4, 3, 1, c.hair); r(-1, -5 + k, 1, 1, c.hair) }
+  if (c.style === 'mid') r(3, -4, 1, 2, c.hair)
+  if (c.beard) r(7, 0, 2, 1, c.beard)
+  r(6, -2, 1, 2, '#111')
+  r(7, -2, 2, 2, '#aee3f7')
+  r(8, -1, 1, 1, c.eye)
+  r(4, 2, 5, 1, c.suit)
+  r(8, 2, 5, 1, '#d9dde3')
+  g.restore()
+}
+
+function drawFish(f, t, cam) {
+  const cols = [['#ff8a3c', '#fff'], ['#5ec8ff', '#1b6fb0'], ['#ffd84a', '#e0483a']][f.type]
+  g.save()
+  g.translate(Math.round(f.x), Math.round(f.y - cam))
+  g.scale(f.dir, 1)
+  const k = Math.sin(t * 8 + f.t) > 0 ? 0 : 1
+  r(-3, -2, 6, 4, cols[0])
+  r(3, -1, 1, 2, cols[0])
+  r(-5, -2 + k, 2, 4 - k * 2, cols[1])
+  r(-1, -2, 1, 4, cols[1])
+  r(1, -1, 1, 1, '#000')
+  g.restore()
+}
+
+function drawJelly(j, t, cam) {
+  const x = Math.round(j.x), y = Math.round(j.y - cam)
+  r(x - 2, y - 4, 4, 1, '#ffb7e2')
+  r(x - 3, y - 3, 6, 3, '#ff8fd0')
+  for (let i = 0; i < 3; i++) r(x - 2 + i * 2 + (Math.sin(t * 4 + i) > 0 ? 0 : -1), y, 1, 4, '#ffb7e2')
+}
+
+function drawChest(x, y, open) {
+  x = Math.round(x); y = Math.round(y)
+  if (open) {
+    g.fillStyle = '#fff3a8'
+    for (let i = 0; i < 5; i++) g.fillRect(x - 5 + i * 2 + (i % 2), y - 14 - i % 3 * 2, 1, 8)
+    r(x - 6, y - 12, 12, 2, '#9a6230')
+    r(x - 5, y - 9, 10, 4, '#ffe066')
+  } else {
+    r(x - 6, y - 9, 12, 3, '#9a6230')
+  }
+  r(x - 6, y - 6, 12, 6, '#7a4a21')
+  r(x - 6, y - 6, 12, 1, '#f2c230')
+  r(x - 1, y - 6, 2, 3, '#f2c230')
+}
+
+let audio
+function beep(freq, dur = .08, type = 'square', vol = .04) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)()
+    const o = audio.createOscillator(), a = audio.createGain()
+    o.type = type; o.frequency.value = freq
+    a.gain.setValueAtTime(vol, audio.currentTime)
+    a.gain.exponentialRampToValueAtTime(.0001, audio.currentTime + dur)
+    o.connect(a).connect(audio.destination)
+    o.start(); o.stop(audio.currentTime + dur)
+  } catch (e) {}
+}
+const jingle = notes => notes.forEach((n, i) => setTimeout(() => beep(n, .16, 'triangle', .07), i * 130))
+
+let state = 'title', who = CH.mathilde, time = 0, cam = 0
+let d, chest, fishes, jellies, airs, parts, harpoon, o2, caught, rescue, hintCool, won
+const snow = Array.from({ length: 36 }, () => ({ x: Math.random() * W, y: Math.random() * SURF, s: 6 + Math.random() * 10 }))
+const confetti = []
+let walls, weeds
+
+function build() {
+  const rnd = rng(2512)
+  walls = []
+  for (let y = SURF + 70; y < FLOOR; y += 10) {
+    const depth = (y - SURF) / (FLOOR - SURF)
+    walls.push({ y, l: Math.round(1 + rnd() * 9 * depth + 2), rr: Math.round(1 + rnd() * 9 * depth + 2) })
+  }
+  weeds = Array.from({ length: 14 }, () => ({ x: 6 + rnd() * (W - 12), h: 6 + rnd() * 14, p: rnd() * 6 }))
+  fishes = []
+  for (let i = 0; i < 16; i++) {
+    const y = SURF + 60 + i * (FLOOR - SURF - 110) / 16 + rnd() * 20
+    fishes.push({ x: 20 + rnd() * (W - 40), y, by: y, dir: rnd() > .5 ? 1 : -1, sp: 14 + rnd() * 16, t: rnd() * 6, type: i < 6 ? 0 : i < 12 ? 1 : 2, alive: true })
+  }
+  jellies = [330, 560, 800, 1040].map((y, i) => ({ x: 40 + (i % 2) * 90 + rnd() * 20, y, by: y, t: rnd() * 6 }))
+  airs = [300, 520, 760, 980, 1180].map((y, i) => ({ x: i % 2 ? 44 : 136, y, cool: 0 }))
+  parts = []
+  d = { x: 118, y: SURF + 6, vx: 0, vy: 0, face: 1, inv: 0, bub: 0 }
+  chest = { x: 112, y: FLOOR, held: false, onBoat: false }
+  harpoon = { active: false, x: 0, y: 0, dir: 1, dist: 0, cool: 0 }
+  o2 = 100; caught = 0; rescue = 0; hintCool = 0; won = 0
+}
+build()
+
+let toastTimer
+function toast(msg, ms = 3200) {
+  const el = $('toast')
+  el.textContent = msg
+  el.classList.add('on')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.classList.remove('on'), ms)
+}
+function goals() {
+  $('fishN').textContent = `🐟 ${Math.min(caught, FISH_GOAL)}/${FISH_GOAL}${caught >= FISH_GOAL ? ' ✓' : ''}`
+  $('chestN').textContent = chest.onBoat ? '🧰 à bord ✓' : chest.held ? '🧰 en main' : '🧰 au fond'
+}
+
+const keys = {}
+let joy = null
+const fireBtn = () => ({ x: W - 30, y: H - 38 })
+const pt = e => { const b = cv.getBoundingClientRect(); return { x: (e.clientX - b.left) * W / b.width, y: (e.clientY - b.top) * H / b.height } }
+addEventListener('keydown', e => {
+  keys[e.code] = true
+  if (e.code === 'Space') { e.preventDefault(); fire() }
+})
+addEventListener('keyup', e => { keys[e.code] = false })
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'play') return
+  const p = pt(e), f = fireBtn()
+  if (Math.hypot(p.x - f.x, p.y - f.y) < 24) return fire()
+  if (!joy) { joy = { id: e.pointerId, ox: p.x, oy: p.y, x: p.x, y: p.y }; cv.setPointerCapture(e.pointerId) }
+})
+cv.addEventListener('pointermove', e => { if (joy && joy.id === e.pointerId) { const p = pt(e); joy.x = p.x; joy.y = p.y } })
+const endJoy = e => { if (joy && joy.id === e.pointerId) joy = null }
+cv.addEventListener('pointerup', endJoy)
+cv.addEventListener('pointercancel', endJoy)
+cv.addEventListener('contextmenu', e => e.preventDefault())
+
+function input() {
+  let x = 0, y = 0
+  if (joy) { x = (joy.x - joy.ox) / 18; y = (joy.y - joy.oy) / 18 }
+  if (keys.ArrowLeft || keys.KeyA || keys.KeyQ) x -= 1
+  if (keys.ArrowRight || keys.KeyD) x += 1
+  if (keys.ArrowUp || keys.KeyW || keys.KeyZ) y -= 1
+  if (keys.ArrowDown || keys.KeyS) y += 1
+  const l = Math.hypot(x, y)
+  return l > 1 ? { x: x / l, y: y / l } : { x, y }
+}
+
+function fire() {
+  if (state !== 'play' || harpoon.active || harpoon.cool > 0 || rescue || d.y < SURF + 8) return
+  Object.assign(harpoon, { active: true, x: d.x + d.face * 12, y: d.y + 2, dir: d.face, dist: 0, cool: .45 })
+  beep(520, .05)
+}
+
+function update(dt) {
+  time += dt
+  for (const s of snow) { s.y += s.s * dt; s.x += Math.sin(time + s.s) * 4 * dt; if (s.y > SURF - 2) { s.y = 0; s.x = Math.random() * W } }
+  for (const f of fishes) {
+    if (!f.alive) continue
+    f.x += f.dir * f.sp * dt
+    f.y = f.by + Math.sin(time * 1.5 + f.t) * 4
+    if (f.x < 16) f.dir = 1
+    if (f.x > W - 16) f.dir = -1
+  }
+  for (const j of jellies) j.y = j.by + Math.sin(time * .8 + j.t) * 22
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt }
+  parts = parts.filter(p => p.life > 0 && p.y > SURF)
+  for (const c of confetti) { c.y += c.vy * dt; c.x += Math.sin(time * 3 + c.p) * 12 * dt; if (c.y > H) c.y = -4 }
+  if (state !== 'play') return
+
+  if (rescue) {
+    const before = rescue
+    rescue += dt * 1.1
+    if (before < 1.5 && rescue >= 1.5) {
+      d.x = 118; d.y = SURF + 6; d.vx = d.vy = 0; o2 = 100
+      if (chest.held) { chest.held = false; goals() }
+    }
+    if (rescue >= 2) rescue = 0
+    return
+  }
+
+  const inp = input()
+  const sp = chest.held ? 48 : 64
+  d.vx += (inp.x * sp - d.vx) * Math.min(1, dt * 6)
+  d.vy += (inp.y * sp - d.vy) * Math.min(1, dt * 6)
+  if (Math.abs(inp.x) > .2) d.face = Math.sign(inp.x)
+  d.x = Math.max(14, Math.min(W - 14, d.x + d.vx * dt))
+  d.y = Math.max(SURF + 4, Math.min(FLOOR - 6, d.y + d.vy * dt))
+  d.inv = Math.max(0, d.inv - dt)
+  d.bub -= dt
+  if (d.bub <= 0 && d.y > SURF + 10) { d.bub = .5; parts.push({ x: d.x + d.face * 8, y: d.y - 4, vx: 0, vy: -22, life: 1.6, c: '#cfefff' }) }
+
+  const under = d.y > SURF + 10
+  o2 = under ? o2 - dt * 100 / 70 : Math.min(100, o2 + dt * 70)
+  if (o2 <= 0) {
+    o2 = 0; rescue = 1
+    toast("Plus d'air ! Nico te remonte au bateau…")
+    beep(180, .3, 'sawtooth')
+    return
+  }
+
+  harpoon.cool = Math.max(0, harpoon.cool - dt)
+  if (harpoon.active) {
+    harpoon.x += harpoon.dir * 240 * dt
+    harpoon.dist += 240 * dt
+    for (const f of fishes) {
+      if (f.alive && Math.abs(f.x - harpoon.x) < 6 && Math.abs(f.y - harpoon.y) < 6) {
+        f.alive = false; harpoon.active = false; caught++
+        for (let i = 0; i < 8; i++) parts.push({ x: f.x, y: f.y, vx: (Math.random() - .5) * 50, vy: (Math.random() - .5) * 50, life: .5, c: '#fff3a8' })
+        beep(880, .08); setTimeout(() => beep(1175, .1), 70)
+        goals()
+        if (caught === FISH_GOAL) toast(chest.onBoat ? 'Le compte est bon, remonte au bateau !' : 'Trois poissons ! Reste le coffre, tout au fond.')
+        break
+      }
+    }
+    if (harpoon.dist > 66 || harpoon.x < 4 || harpoon.x > W - 4) harpoon.active = false
+  }
+
+  for (const j of jellies) {
+    if (d.inv <= 0 && Math.hypot(j.x - d.x, j.y - d.y) < 9) {
+      d.inv = 1.5; o2 = Math.max(4, o2 - 10); d.vy = -50; d.vx = (d.x < j.x ? -1 : 1) * 50
+      toast('Aïe, une méduse !', 1600)
+      beep(140, .15, 'sawtooth')
+    }
+  }
+  for (const a of airs) {
+    a.cool = Math.max(0, a.cool - dt)
+    if (!a.cool && Math.hypot(a.x - d.x, a.y - d.y) < 11) { a.cool = 12; o2 = Math.min(100, o2 + 40); beep(660, .12, 'sine', .08) }
+  }
+
+  if (!chest.held && !chest.onBoat) {
+    if (chest.y < FLOOR) chest.y = Math.min(FLOOR, chest.y + 12 * dt)
+    if (Math.hypot(chest.x - d.x, chest.y - 4 - d.y) < 12) {
+      chest.held = true
+      toast('Le coffre ! Remonte-le jusqu\'au bateau.')
+      jingle([523, 659, 784])
+      goals()
+    }
+  }
+  if (chest.held) {
+    chest.x = d.x; chest.y = d.y + 14
+    if (!under) { chest.held = false; chest.onBoat = true; jingle([659, 784, 1047]); goals() }
+  }
+
+  hintCool = Math.max(0, hintCool - dt)
+  if (!under && chest.onBoat) {
+    if (caught >= FISH_GOAL) { state = 'won'; won = time; return }
+    if (!hintCool) {
+      const n = FISH_GOAL - caught
+      toast(`Camille : « Super ! Encore ${n} poisson${n > 1 ? 's' : ''} pour le réveillon. »`)
+      hintCool = 8
+    }
+  }
+  $('depth').textContent = Math.max(0, Math.round((d.y - SURF - 4) / 60))
+}
+
+function drawSurface(bob) {
+  const sy = SURF - cam
+  if (sy < -40) return
+  const sky = g.createLinearGradient(0, sy - SURF, 0, sy)
+  sky.addColorStop(0, '#101a3a'); sky.addColorStop(.6, '#5a4a7a'); sky.addColorStop(1, '#f2a66b')
+  g.fillStyle = sky
+  g.fillRect(0, sy - SURF - 400, W, SURF + 400)
+  for (const s of snow) r(Math.round(s.x), Math.round(s.y - cam), 1, 1, '#fff')
+  const by = sy + bob
+  r(48, by - 9, 88, 7, '#f4efe6')
+  r(52, by - 2, 80, 5, '#b8433a')
+  r(44, by - 11, 96, 2, '#d9cdb6')
+  r(102, by - 21, 22, 10, '#e8dcc8')
+  r(106, by - 18, 6, 4, '#7fd0f0')
+  r(115, by - 18, 6, 4, '#7fd0f0')
+  r(100, by - 23, 26, 2, '#b8433a')
+  for (let i = 0; i < 5; i++) r(54 - i, by - 26 + i * 3, 1 + i * 2, 3, '#2e7d4f')
+  r(54, by - 28, 1, 2, '#f2c230')
+  r(53, by - 20, 1, 1, '#d8343a'); r(56, by - 17, 1, 1, '#f2c230'); r(51, by - 14, 1, 1, '#5ec8ff')
+  person(CH.nico, 72, by - 11)
+  person(CH.camille, 88, by - 11)
+  if (chest.onBoat) drawChest(128, by - 11, state === 'reveal' && revealPage > 0)
+  if (state === 'reveal' || state === 'won') person({ ...who, hat: false }, 114, by - 23)
+}
+
+function render() {
+  if (state === 'play' || state === 'won') cam = Math.max(0, Math.min(WORLD - H, d.y - H * .45))
+  else cam = 0
+  const bob = Math.round(Math.sin(time * 1.6))
+  for (let y = Math.max(0, Math.floor(SURF - cam)); y < H; y += 6) {
+    const t = Math.min(1, (y + cam - SURF) / (FLOOR - SURF))
+    g.fillStyle = `rgb(${42 - 38 * t | 0},${150 - 134 * t | 0},${206 - 166 * t | 0})`
+    g.fillRect(0, y, W, 6)
+  }
+  for (const w of walls) {
+    const y = w.y - cam
+    if (y < -10 || y > H) continue
+    r(0, y, w.l, 10, '#0a1b30'); r(W - w.rr, y, w.rr, 10, '#0a1b30')
+    r(w.l, y, 1, 10, '#12304f'); r(W - w.rr - 1, y, 1, 10, '#12304f')
+  }
+  const fy = FLOOR - cam
+  if (fy < H + 20) {
+    r(0, fy, W, WORLD - FLOOR + 40, '#c9b27a')
+    r(0, fy, W, 2, '#e2cf9a')
+    for (const w of weeds) for (let i = 0; i < w.h; i += 2) r(Math.round(w.x + Math.sin(time * 1.5 + w.p + i * .4) * 1.5), fy - i - 2, 2, 2, i % 4 ? '#2e9e5f' : '#1f7d48')
+    r(30, fy - 5, 10, 5, '#6d7684'); r(32, fy - 7, 5, 2, '#6d7684')
+    r(150, fy - 4, 9, 4, '#6d7684')
+  }
+  drawSurface(bob)
+  const sy = SURF - cam
+  if (sy > -4) for (let x = 0; x < W; x += 6) r(x + (Math.floor(time * 4 + x) % 2), sy + (Math.floor(time * 2 + x / 6) % 2), 3, 1, '#d6f3ff')
+
+  for (const a of airs) {
+    if (a.cool) continue
+    const y = Math.round(a.y - cam + Math.sin(time * 2 + a.x) * 2)
+    g.strokeStyle = '#d6f3ff'; g.lineWidth = 1
+    g.beginPath(); g.arc(a.x, y, 5, 0, 7); g.stroke()
+    r(a.x - 2, y - 3, 2, 1, '#fff')
+    r(a.x + 5, y - 7, 2, 2, '#d6f3ff'); r(a.x - 7, y + 5, 1, 1, '#d6f3ff')
+  }
+  for (const f of fishes) if (f.alive && f.y - cam > -10 && f.y - cam < H + 10) drawFish(f, time, cam)
+  for (const j of jellies) drawJelly(j, time, cam)
+  if (!chest.onBoat) drawChest(chest.x, chest.y - cam, false)
+  for (const p of parts) r(Math.round(p.x), Math.round(p.y - cam), p.c === '#cfefff' ? 2 : 1, p.c === '#cfefff' ? 2 : 1, p.c)
+
+  if (state === 'play') {
+    if (harpoon.active) {
+      const hy = Math.round(harpoon.y - cam)
+      r(Math.min(d.x + d.face * 12, harpoon.x), hy, Math.abs(harpoon.x - d.x - d.face * 12), 1, '#d9dde3')
+      r(Math.round(harpoon.x) - 1, hy - 1, 3, 3, '#fff')
+    }
+    if (!(d.inv > 0 && Math.floor(time * 12) % 2)) diver(who, d.x, d.y - cam, d.face, time, Math.hypot(d.vx, d.vy) > 8)
+
+    r(5, 5, 54, 8, '#0c1630')
+    r(6, 6, Math.round(52 * o2 / 100), 6, o2 < 25 ? (Math.floor(time * 6) % 2 ? '#ff5a5a' : '#ffb0b0') : '#5ee0a0')
+    const f = fireBtn()
+    g.globalAlpha = harpoon.cool > 0 ? .25 : .5
+    g.fillStyle = '#fff'
+    g.beginPath(); g.arc(f.x, f.y, 17, 0, 7); g.fill()
+    g.globalAlpha = 1
+    r(f.x - 9, f.y - 1, 16, 2, '#0c1630'); r(f.x + 5, f.y - 3, 2, 6, '#0c1630'); r(f.x + 7, f.y - 2, 2, 4, '#0c1630'); r(f.x + 9, f.y - 1, 2, 2, '#0c1630')
+    if (joy) {
+      g.globalAlpha = .3; g.fillStyle = '#fff'
+      g.beginPath(); g.arc(joy.ox, joy.oy, 18, 0, 7); g.fill()
+      const dx = joy.x - joy.ox, dy = joy.y - joy.oy, l = Math.max(1, Math.hypot(dx, dy) / 18)
+      g.globalAlpha = .6
+      g.beginPath(); g.arc(joy.ox + dx / l, joy.oy + dy / l, 8, 0, 7); g.fill()
+      g.globalAlpha = 1
+    }
+    if (rescue) { g.globalAlpha = 1 - Math.min(1, Math.abs(rescue - 1.5) * 2); r(0, 0, W, H, '#000'); g.globalAlpha = 1 }
+  }
+  const cc = ['#d8343a', '#f2c230', '#2e9e5f', '#5ec8ff', '#fff']
+  confetti.forEach((c, i) => r(Math.round(c.x), Math.round(c.y), 2, 2, cc[i % 5]))
+}
+
+let last = performance.now()
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000)
+  last = now
+  update(dt)
+  if (state === 'won' && time - won > .8) showReveal()
+  render()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+
+for (const b of document.querySelectorAll('.pick button')) {
+  const c = CH[b.dataset.who], main = g
+  g = b.querySelector('canvas').getContext('2d')
+  r(0, 0, 48, 28, '#1a6fa8')
+  diver(c, 24, 14, 1, 0, false)
+  g = main
+  b.addEventListener('click', () => start(c))
+}
+
+function start(c) {
+  who = c
+  build()
+  beep(440, .1, 'triangle', .06)
+  $('title').hidden = true
+  $('hud').style.display = 'block'
+  goals()
+  state = 'play'
+  toast(`Nico : « Camille veut ${FISH_GOAL} poissons pour le réveillon, et il paraît qu'un coffre traîne tout au fond… »`, 6000)
+  setTimeout(() => state === 'play' && toast('Glisse le doigt pour nager · bouton rond = harpon · les bulles redonnent de l\'air', 6000), 6400)
+}
+
+const PAGES = [
+  n => ['Bien joué ' + n + ' !', 'Les poissons sont au frais et le coffre est à bord. Voyons ce qu\'il y a dedans…', 'Ouvrir le coffre'],
+  () => ['🤿 Un baptême de plongée', 'Pour vous deux, Mathilde et Tim : une vraie plongée, avec de vraies bulles. Et vous ne descendrez pas seuls, Camille et Nico plongent avec vous. La date et le lieu, on les choisit ensemble.', 'Et ce n\'est pas tout…'],
+  () => ['🎮 Dave the Diver', 'Pour vous entraîner d\'ici là : le jeu arrive sur votre Switch 2. Au programme, poissons, harpon et sushis.', 'Suite'],
+  () => ['Joyeux Noël ! 🎄', 'On vous embrasse très fort tous les deux, et on a déjà hâte d\'être sous l\'eau avec vous.', 'Rejouer'],
+]
+let revealPage = 0
+function showPage() {
+  const [t, p, b] = PAGES[revealPage](who.name)
+  $('rTitle').textContent = t
+  $('rText').textContent = p
+  $('rNext').textContent = b
+  $('rSign').hidden = revealPage !== PAGES.length - 1
+}
+function showReveal() {
+  state = 'reveal'
+  revealPage = 0
+  joy = null
+  $('hud').style.display = 'none'
+  $('reveal').hidden = false
+  showPage()
+}
+$('rNext').addEventListener('click', () => {
+  if (revealPage === PAGES.length - 1) {
+    confetti.length = 0
+    $('reveal').hidden = true
+    $('title').hidden = false
+    build()
+    state = 'title'
+    return
+  }
+  revealPage++
+  if (revealPage === 1) {
+    jingle([523, 659, 784, 1047, 784, 1047])
+    for (let i = 0; i < 40; i++) confetti.push({ x: Math.random() * W, y: Math.random() * H - H, vy: 20 + Math.random() * 30, p: Math.random() * 6 })
+  } else beep(660, .1, 'triangle', .06)
+  showPage()
+})
+</script>
+</body>
+</html>
